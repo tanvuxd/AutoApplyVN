@@ -35,21 +35,20 @@ button {
 p {
   margin: 4px 0 8px;
 }
-label {
-  display: block;
-  font-weight: 600;
-}
-input {
-  display: block;
-  width: 100%;
-  margin: 4px 0 6px;
+#profile-file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
 }
 .note,
 #site {
   color: #496156;
   overflow-wrap: anywhere;
 }
-button {
+button,
+.file-button {
   border: 0;
   border-radius: 5px;
   padding: 7px 12px;
@@ -57,6 +56,9 @@ button {
   background: #205e49;
   font-weight: 600;
   cursor: pointer;
+}
+.file-button {
+  display: inline-block;
 }
 .link {
   background: transparent;
@@ -67,6 +69,11 @@ button {
 button:disabled {
   opacity: 0.48;
   cursor: default;
+}
+button:focus-visible,
+#profile-file:focus-visible + .file-button {
+  outline: 2px solid #205e49;
+  outline-offset: 3px;
 }
 output:not(:empty) {
   display: block;

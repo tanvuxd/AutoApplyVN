@@ -34,17 +34,17 @@ class DistributionTests(unittest.TestCase):
 
     def test_user_and_project_paths_and_environment_overrides(self):
         paths = self.targets()
-        self.assertEqual(self.home / ".agents/skills/auto-au-applications", paths[0]["target"])
-        self.assertEqual(self.home / ".claude/skills/auto-au-applications", paths[1]["target"])
+        self.assertEqual(self.home / ".agents/skills/auto-vn-applications", paths[0]["target"])
+        self.assertEqual(self.home / ".claude/skills/auto-vn-applications", paths[1]["target"])
         overrides = installer.destinations("both", home=self.home, environ={
             "CODEX_HOME": str(self.base / "custom-codex"),
             "CLAUDE_CONFIG_DIR": str(self.base / "custom-claude")})
-        self.assertEqual(self.base / "custom-codex/skills/auto-au-applications", overrides[0]["target"])
+        self.assertEqual(self.base / "custom-codex/skills/auto-vn-applications", overrides[0]["target"])
         project = self.targets(scope="project", project_dir=self.base)
         # Project roots are canonicalised, including macOS /var and Windows short-name aliases.
         project_root = self.base.resolve()
-        self.assertEqual(project_root / ".agents/skills/auto-au-applications", project[0]["target"])
-        self.assertEqual(project_root / ".claude/skills/auto-au-applications", project[1]["target"])
+        self.assertEqual(project_root / ".agents/skills/auto-vn-applications", project[0]["target"])
+        self.assertEqual(project_root / ".claude/skills/auto-vn-applications", project[1]["target"])
 
     def test_dry_run_creates_nothing_and_real_install_has_all_published_files(self):
         targets = self.targets()
@@ -56,6 +56,22 @@ class DistributionTests(unittest.TestCase):
             self.assertTrue((item["target"] / "SKILL.md").is_file())
             self.assertTrue((item["target"] / "LICENSE").is_file())
             self.assertFalse((item["target"] / "tests").exists())
+
+    def test_verify_installation_reports_missing_and_changed_files_without_mutation(self):
+        targets = self.targets()
+        result = installer.verify_installation(self.source, targets)
+        self.assertFalse(result["current"])
+        self.assertEqual(["missing", "missing"], [target["state"] for target in result["targets"]])
+        self.assertFalse(targets[0]["target"].parent.exists())
+        installer.install(self.source, targets)
+        self.assertTrue(installer.verify_installation(self.source, targets)["current"])
+        modified = targets[0]["target"] / "SKILL.md"
+        modified.write_text("Locally edited", encoding="utf-8")
+        installed = installer.verify_installation(self.source, targets)
+        self.assertFalse(installed["current"])
+        self.assertEqual(["modified", "current"], [target["state"] for target in installed["targets"]])
+        self.assertEqual(["SKILL.md"], installed["targets"][0]["mismatched"])
+        self.assertEqual("Locally edited", modified.read_text(encoding="utf-8"))
 
     def test_conflict_in_second_target_prevents_first_target_mutation(self):
         targets = self.targets()
@@ -93,14 +109,14 @@ class DistributionTests(unittest.TestCase):
         original = Path.rename
 
         def fail_stage(path, destination):
-            if path.name.startswith(".auto-au-applications.stage-"):
+            if path.name.startswith(".auto-vn-applications.stage-"):
                 raise PermissionError("simulated blocked rename")
             return original(path, destination)
 
         with mock.patch.object(Path, "rename", fail_stage), self.assertRaises(OSError):
             installer.install(self.source, targets, update=True)
         self.assertEqual("version one\n", (target / "SKILL.md").read_text(encoding="utf-8"))
-        self.assertFalse(any(target.parent.glob(".auto-au-applications.stage-*")))
+        self.assertFalse(any(target.parent.glob(".auto-vn-applications.stage-*")))
 
     def test_destination_appearing_during_staging_is_preserved_without_update(self):
         targets = self.targets("codex")
@@ -118,6 +134,24 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual("preserve", (target / "private.txt").read_text(encoding="utf-8"))
         self.assertFalse((target / "SKILL.md").exists())
 
+    def test_destination_appearing_during_update_does_not_replace_new_user_files(self):
+        targets = self.targets("both")
+        first, late = (item["target"] for item in targets)
+        original = installer.shutil.copy2
+
+        def create_conflict(source, destination):
+            if late.parent.exists() and not late.exists():
+                late.mkdir()
+                (late / "local.txt").write_text("new user file", encoding="utf-8")
+            return original(source, destination)
+
+        with mock.patch.object(installer.shutil, "copy2", side_effect=create_conflict):
+            with self.assertRaisesRegex(ValueError, "changed during staging"):
+                installer.install(self.source, targets, update=True)
+        self.assertFalse(first.exists())
+        self.assertEqual(["local.txt"], [path.name for path in late.iterdir()])
+        self.assertEqual("new user file", (late / "local.txt").read_text(encoding="utf-8"))
+
     def test_archive_is_rooted_clean_and_deterministic(self):
         for name in ("profile.json", "applications.json", "application-data/cv.pdf",
                      "tests/private.py", "scripts/__pycache__/cache.pyc", "references/private.json"):
@@ -130,7 +164,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
         with zipfile.ZipFile(first) as archive:
             names = archive.namelist()
-            expected = {f"auto-au-applications/{name}" for name in packaging.PUBLISHED_FILES} | {"auto-au-applications/LICENSE"}
+            expected = {f"auto-vn-applications/{name}" for name in packaging.PUBLISHED_FILES} | {"auto-vn-applications/LICENSE"}
             self.assertEqual(expected, set(names))
             self.assertTrue(all(not name.startswith(("/", "\\")) and ".." not in Path(name).parts for name in names))
             self.assertTrue(all(b"DO NOT PUBLISH" not in archive.read(name) for name in names))
@@ -143,6 +177,13 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(b"preserve", output.read_bytes())
         packaging.package(self.source, output, force=True)
         self.assertTrue(zipfile.is_zipfile(output))
+
+    def test_archive_requires_the_upstream_licence(self):
+        (self.base / "LICENSE").unlink()
+        output = self.base / "skill.zip"
+        with self.assertRaisesRegex(ValueError, "LICENSE"):
+            packaging.package(self.source, output)
+        self.assertFalse(output.exists())
 
     def test_extension_archive_loads_its_manifest_and_only_packaged_assets(self):
         source = self.base / packaging.EXTENSION_NAME
@@ -172,8 +213,8 @@ class DistributionTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / "scripts/install.py"), "--agent", "both", "--dry-run"],
                                 env=environ, capture_output=True, text=True, check=True)
         destinations = json.loads(result.stdout)["targets"]
-        self.assertEqual(str(self.home / ".agents/skills/auto-au-applications"), destinations[0]["target"])
-        self.assertEqual(str(self.home / ".claude/skills/auto-au-applications"), destinations[1]["target"])
+        self.assertEqual(str(self.home / ".agents/skills/auto-vn-applications"), destinations[0]["target"])
+        self.assertEqual(str(self.home / ".claude/skills/auto-vn-applications"), destinations[1]["target"])
         self.assertEqual([], list(self.home.iterdir()))
 
 

@@ -12,6 +12,12 @@ Thumbs.db
 .env.*
 !.env.example
 profile.json
+packet.json
 applications.json
 .applications.lock
+.applications-*.tmp
+/.agents/skills/auto-vn-applications/
+/.agents/autoapply-backups/
+/.claude/skills/auto-vn-applications/
+/.claude/autoapply-backups/
 *.zip

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import unicodedata
 from contextlib import redirect_stdout
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_packet.py"
@@ -101,6 +102,46 @@ class CheckPacketTests(unittest.TestCase):
         self.packet["eligibility"]["status"] = "ineligible"
         self.assertIn("eligibility_unresolved_or_ineligible", self.codes())
 
+    def test_empty_eligibility_checklist_needs_a_source_confirming_no_mandatory_criteria(self):
+        eligibility = self.packet["eligibility"]
+        criteria = eligibility["criteria"]
+        eligibility["criteria"] = []
+        self.assertIn("eligibility_checklist_missing", self.codes())
+        for source in ("file:///network", "https://first@example.test/role", "https://example.test/role\n"):
+            with self.subTest(source=source):
+                eligibility["no_mandatory_criteria_source_url"] = source
+                self.assertIn("criterion_source_invalid", self.codes())
+        eligibility["no_mandatory_criteria_source_url"] = "https://example.test/open-role"
+        self.assertTrue(self.result()["mechanically_ready"])
+        eligibility["criteria"] = criteria
+        self.assertIn("eligibility_inconsistent", self.codes())
+
+    def test_submission_stage_requires_open_destination_and_channel_specific_review(self):
+        self.assertTrue(self.result()["mechanically_ready"])
+        result = checker.check(self.packet, self.profile, for_submission=True)
+        self.assertFalse(result["mechanically_ready"])
+        self.assertEqual("recorded-review", result["stage"])
+        self.assertEqual({"opportunity_details_missing", "submission_channel_missing_or_invalid",
+                          "submission_review_missing"}, {item["code"] for item in result["issues"]})
+        self.packet["opportunity"] = {
+            "live_state": "eoi", "checked_at": "2026-11-18T15:10:00",
+            "application_url": "https://employer.test/apply/123",
+        }
+        self.packet["submission"] = {"channel": "portal"}
+        self.packet["review"] = {
+            "reviewed_at": "2026-11-18T08:12:00Z", "portal_fields_inspected": True, "uploads_verified": True,
+        }
+        result = checker.check(self.packet, self.profile, for_submission=True)
+        self.assertEqual({"open_application_not_verified", "source_check_timestamp_missing_or_invalid"},
+                         {item["code"] for item in result["issues"]})
+        self.packet["opportunity"].update(live_state="open", checked_at="2026-11-18T15:10:00+07:00")
+        self.assertTrue(checker.check(self.packet, self.profile, for_submission=True)["mechanically_ready"])
+        self.packet["submission"]["channel"] = "email"
+        result = checker.check(self.packet, self.profile, for_submission=True)
+        self.assertEqual(["email_review_missing"], [item["code"] for item in result["issues"]])
+        self.packet["review"]["email_destination_verified"] = True
+        self.assertTrue(checker.check(self.packet, self.profile, for_submission=True)["mechanically_ready"])
+
     def test_explicit_template_tokens_but_not_angle_comparisons(self):
         question = self.packet["questions"][0]
         question.update(max_words=None, max_characters=None)
@@ -110,6 +151,21 @@ class CheckPacketTests(unittest.TestCase):
                 self.assertIn("template_token_present", self.codes())
         question["answer"] = "2 < 3 and 4 > 1"
         self.assertNotIn("template_token_present", self.codes())
+
+    def test_vietnamese_template_tokens_and_utf8_bom(self):
+        question = self.packet["questions"][0]
+        question.update(max_words=None, max_characters=None)
+        for answer in ("[Điền tên dự án]", " <CHÈN THÔNG TIN> ", "[dien tai day]",
+                       unicodedata.normalize("NFD", "[Điền câu trả lời]")):
+            with self.subTest(answer=answer):
+                question["answer"] = answer
+                self.assertIn("template_token_present", self.codes())
+        question["answer"] = "Tôi làm việc cùng [nhóm thực tập] và tỉ lệ lỗi < 3%."
+        self.assertTrue(self.result()["mechanically_ready"])
+        with tempfile.TemporaryDirectory() as temporary:
+            packet_path = Path(temporary) / "packet.json"
+            packet_path.write_text(json.dumps(self.packet, ensure_ascii=False), encoding="utf-8-sig")
+            self.assertTrue(checker.check(checker.read_json(packet_path, "packet"), self.profile)["mechanically_ready"])
 
     def test_missing_fields_invalid_types_and_duplicate_ids_are_schema_errors(self):
         mutations = [lambda p: p.pop("blockers"), lambda p: p.update(schema_version=True),

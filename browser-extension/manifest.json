@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "AutoApply AU",
-  "description": "Fill routine application fields from your saved Australian job-search profile.",
-  "version": "0.3.0",
+  "name": "AutoApply VN",
+  "description": "Điền thông tin ứng tuyển từ hồ sơ đã lưu trong trình duyệt.",
+  "version": "0.1.0",
   "permissions": ["activeTab", "scripting", "storage"],
   "action": {
-    "default_title": "AutoApply AU",
+    "default_title": "AutoApply VN",
     "default_popup": "popup.html"
   },
   "commands": {

@@ -32,6 +32,37 @@ class ApplicationTrackerTests(unittest.TestCase):
         self.assertFalse(tracker.init(self.directory)["created"])
         self.assertEqual(original, (self.directory / tracker.STORE_NAME).read_bytes())
 
+    def test_workspace_bootstrap_creates_a_vietnam_profile_only_when_requested(self):
+        profile = self.directory / "profile.json"
+        self.assertFalse(profile.exists())
+        self.assertTrue(tracker.init(self.directory, with_profile=True)["profile_created"])
+        settings = json.loads(profile.read_text(encoding="utf-8"))
+        self.assertEqual("Việt Nam", settings["preferences"]["market"])
+        self.assertEqual("Asia/Ho_Chi_Minh", settings["preferences"]["display_timezone"])
+        settings["person"]["legal_name"] = "Trần Ngọc Linh"
+        profile.write_text(json.dumps(settings, ensure_ascii=False), encoding="utf-8")
+        original = profile.read_bytes()
+        self.assertFalse(tracker.init(self.directory, with_profile=True)["profile_created"])
+        self.assertEqual(original, profile.read_bytes())
+
+    def test_share_summary_csv_omits_receipts_and_private_destination(self):
+        employer = "\ufeff =HYPERLINK(example)"
+        record = self.add(employer=employer, program="Thực tập", url="https://example.com/private?token=secret",
+                          public_url="https://example.com/listing")["application"]
+        tracker.update(self.directory, record["id"], "submitted", confirmation="PRIVATE-RECEIPT",
+                       evidence_url="https://example.com/receipt")
+        target = self.directory / "summary.csv"
+        tracker.export_csv(self.directory, target, share_summary=True)
+        csv_text = target.read_text(encoding="utf-8-sig")
+        self.assertNotIn("secret", csv_text)
+        self.assertNotIn("PRIVATE-RECEIPT", csv_text)
+        self.assertNotIn("example.com/receipt", csv_text)
+        with target.open(encoding="utf-8-sig", newline="") as handle:
+            row, = csv.DictReader(handle)
+        self.assertEqual("https://example.com/listing", row["public_url"])
+        self.assertEqual("'" + employer, row["employer"])
+        self.assertEqual("Thực tập", row["program"])
+
     def test_identity_duplicates_return_original_without_mutation(self):
         first = self.add()["application"]
         original = (self.directory / tracker.STORE_NAME).read_bytes()
@@ -96,6 +127,168 @@ class ApplicationTrackerTests(unittest.TestCase):
         self.assertTrue(duplicate["duplicate"])
         self.assertEqual(old["id"], duplicate["application"]["id"])
 
+    def test_explicit_requisition_disambiguates_shared_listing_and_deduplicates_syndication(self):
+        first = self.add(employer="Công ty Sao Mai", program="Thực tập Phân tích", requisition_id="VN-012")["application"]
+        same_link_other_requisition = self.add(employer="Công ty Sao Mai", program="Thực tập Phân tích",
+                                               requisition_id="VN-013")
+        self.assertTrue(same_link_other_requisition["created"])
+        syndicated = self.add(employer=" CÔNG TY SAO MAI ", program="Analytics Intern",
+                              url="https://example.org/listing", requisition_id="vn-012")
+        self.assertFalse(syndicated["created"])
+        self.assertEqual(first["id"], syndicated["application"]["id"])
+        self.assertTrue(self.add(employer="Công ty Sao Mai", program="Analytics Intern", intake="2028",
+                                 url="https://example.org/listing", requisition_id="VN-012")["created"])
+        with self.assertRaises(tracker.TrackerError):
+            self.add(employer="Công ty Sao Mai", program="Một tin thiếu mã tuyển dụng")
+
+    def test_import_discovery_stages_selected_postings_atomically_and_remains_local(self):
+        postings = self.directory / "leads.json"
+        candidates = [{
+            "source_posting_id": posting,
+            "employer": "Công ty Ví Dụ",
+            "program": title,
+            "locations": ["Hà Nội", "TP.HCM"],
+            "application_url": f"https://example.com/job/{posting}",
+            "requisition_id": None,
+            "status": "submitted",
+            "confirmation": "FAKE-CONFIRMATION",
+        } for posting, title in (("alpha", "Thực tập dữ liệu"), ("beta", "Fresher QA"))]
+        postings.write_text(json.dumps({"provider": "lever", "board": "example", "jobs": candidates},
+                                       ensure_ascii=False), encoding="utf-16")
+        original = (self.directory / tracker.STORE_NAME).read_bytes()
+        args = ["import-discovery", "--directory", str(self.directory), "--input", str(postings),
+                "--posting-id", "alpha", "--intake", "2027-Q1"]
+        def capture(argv, expected=0):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(expected, tracker.main(argv))
+            return json.loads(out.getvalue() or err.getvalue())
+
+        self.assertIn("absent", capture(args + ["--posting-id", "missing"], expected=2)["error"])
+        self.assertEqual(original, (self.directory / tracker.STORE_NAME).read_bytes())
+        preview = capture(args + ["--dry-run"])
+        self.assertTrue(preview["dry_run"])
+        self.assertEqual(1, preview["created"])
+        self.assertEqual(original, (self.directory / tracker.STORE_NAME).read_bytes())
+        saved = capture(args)
+        self.assertFalse(saved["dry_run"])
+        self.assertEqual(preview["applications"], saved["applications"])
+        self.assertEqual(1, capture(args)["duplicates"])
+        stored = tracker.read_store(self.directory)["applications"]
+        self.assertEqual(["Thực tập dữ liệu"], [app["program"] for app in stored])
+        self.assertEqual("shortlisted", stored[0]["status"])
+        self.assertFalse(stored[0]["confirmation"])
+        self.assertNotIn("public_url", stored[0])
+
+    def test_discovery_provider_identity_preserves_distinct_posts_without_requisition_ids(self):
+        postings = self.directory / "leads.json"
+        candidates = [{
+            "source_posting_id": posting,
+            "employer": "Công ty Ví Dụ",
+            "program": "Kỹ sư Junior",
+            "locations": ["Hà Nội"],
+            "application_url": f"https://example.com/role/{posting}",
+            "requisition_id": None,
+        } for posting in ("one", "two")]
+        postings.write_text(json.dumps({"provider": "ashby", "board": "example", "jobs": candidates}),
+                            encoding="utf-8")
+        result = tracker.import_discovery(self.directory, postings, ["one", "two"], "2027-Q1")
+        self.assertEqual((2, 0), (result["created"], result["duplicates"]))
+        first, second = result["applications"]
+        self.assertNotEqual(first["id"], second["id"])
+        repeat = tracker.import_discovery(self.directory, postings, ["two", "one"], "2027-Q1")
+        self.assertEqual((0, 2), (repeat["created"], repeat["duplicates"]))
+        self.assertEqual([second["id"], first["id"]], [app["id"] for app in repeat["applications"]])
+        manual = self.add(employer="Công ty Ví Dụ", program="Kỹ sư Junior", intake="2027-Q1",
+                          url="https://example.com/role/two", location="Hà Nội")
+        self.assertEqual(second["id"], manual["application"]["id"])
+
+    def test_same_requisition_with_explicit_distinct_locations_and_streams_keeps_legacy_ids(self):
+        first = self.add(employer="Ví Dụ", program="Fresher", location="Hà Nội", stream="Data",
+                         requisition_id="VN-32", url="https://example.com/data")["application"]
+        second = self.add(employer="Ví Dụ", program="Fresher", location="TP.HCM", stream="Sales",
+                          requisition_id="VN-32", url="https://example.com/sales")["application"]
+        self.assertNotEqual(first["id"], second["id"])
+        exact = self.add(employer="Ví Dụ", program="Fresher", location="TP.HCM", stream="Sales",
+                         requisition_id="VN-32", url="https://example.com/sales")
+        self.assertEqual(second["id"], exact["application"]["id"])
+        with self.assertRaises(tracker.TrackerError):
+            self.add(employer="Ví Dụ", program="Fresher", requisition_id="VN-32",
+                     url="https://example.com/generic")
+
+    def test_agenda_reports_local_dates_and_reconciliation_without_mutation(self):
+        packet_bytes = {}
+        deadlines = {
+            "past": ("2026-11-17", "Asia/Ho_Chi_Minh", "past_date"),
+            "today": ("2026-11-18", "GMT+7", "today"),
+            "soon": ("2026-11-25", "Asia/Saigon", "within_window"),
+            "later": ("2026-11-26", "+07:00", "later"),
+            "foreign": ("2026-11-18", "Asia/Tokyo", None),
+            "wrong_format": ("18/11/2026", "Asia/Ho_Chi_Minh", None),
+            "rolling": (None, None, None),
+        }
+        for suffix, (closing_date, zone, _) in deadlines.items():
+            app = self.add(program=suffix, url=f"https://example.com/{suffix}")["application"]
+            packet = self.directory / "applications" / app["id"] / "packet.json"
+            packet.parent.mkdir(parents=True)
+            packet.write_text(json.dumps({
+                "application_id": app["id"],
+                "opportunity": {"deadline": {
+                    "date": closing_date,
+                    "time": "17:00" if suffix == "today" else "24:30",
+                    "timezone": zone,
+                    "source_url": "https://example.com/jobs?private=TEST",
+                    "rolling_or_early_close": True if suffix in {"rolling", "soon"} else None,
+                }},
+                "questions": [{"answer": "PRIVATE-DRAFT"}],
+            }), encoding="utf-8-sig")
+            packet_bytes[packet] = packet.read_bytes()
+        pending = self.add(program="Chờ biên nhận", url="https://example.com/pending")["application"]
+        tracker.update(self.directory, pending["id"], "filled")
+        tracker.update(self.directory, pending["id"], "submission-pending")
+        self.add(program="Chưa có hồ sơ", url="https://example.com/missing")
+        tracked = self.directory / tracker.STORE_NAME
+        original = tracked.read_bytes()
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(0, tracker.main(["agenda", "--directory", str(self.directory),
+                                             "--as-of", "2026-11-18", "--days", "7"]))
+        result = json.loads(output.getvalue())
+        self.assertEqual("2026-11-25", result["through"])
+        self.assertEqual([(suffix, state) for suffix, (_, _, state) in deadlines.items() if state],
+                         [(entry["program"], entry["state"]) for entry in result["deadlines"]])
+        self.assertTrue(result["deadlines"][2]["rolling_or_early_close"])
+        self.assertEqual("17:00", result["deadlines"][1]["deadline_time"])
+        self.assertIsNone(result["deadlines"][1]["rolling_or_early_close"])
+        self.assertIsNone(result["deadlines"][2]["deadline_time"])
+        self.assertEqual({"timezone_unverified_or_outside_vietnam", "date_unverified",
+                          "rolling_or_early_close", "missing_packet"},
+                         {entry["reason"] for entry in result["needs_deadline_check"]})
+        self.assertEqual([pending["id"]], [entry["id"] for entry in result["reconcile_submissions"]])
+        self.assertNotIn("PRIVATE-DRAFT", output.getvalue())
+        self.assertNotIn("private=TEST", output.getvalue())
+        self.assertEqual(original, tracked.read_bytes())
+        for packet, original in packet_bytes.items():
+            self.assertEqual(original, packet.read_bytes())
+        for invalid in ("2026-02-30", "20261118", "9999-12-31"):
+            with self.subTest(invalid=invalid), self.assertRaises(tracker.TrackerError):
+                tracker.agenda(self.directory, as_of=invalid)
+
+    def test_agenda_orders_confirmed_times_within_the_same_day(self):
+        for name, local_time in (("evening", "17:00"), ("hour unknown", None), ("morning", "09:00")):
+            listing = self.add(program=name, url=f"https://example.com/{name.replace(' ', '-')}")["application"]
+            packet = self.directory / "applications" / listing["id"] / "packet.json"
+            packet.parent.mkdir(parents=True)
+            packet.write_text(json.dumps({
+                "application_id": listing["id"],
+                "opportunity": {"deadline": {
+                    "date": "2026-11-18", "time": local_time, "timezone": "GMT+7",
+                    "source_url": "https://example.com/tin-tuyen",
+                }},
+            }), encoding="utf-8")
+        deadlines = tracker.agenda(self.directory, as_of="2026-11-18")["deadlines"]
+        self.assertEqual(["morning", "evening", "hour unknown"], [row["program"] for row in deadlines])
+
     def test_malformed_and_empty_store_are_preserved(self):
         for invalid in ("", "{", "{}", '{"schema_version":1,"applications":[{}]}'):
             with self.subTest(invalid=invalid):
@@ -140,6 +333,32 @@ class ApplicationTrackerTests(unittest.TestCase):
                                 note="Employer portal confirms no application was received",
                                 evidence_url="https://example.com/my-applications")
         self.assertEqual("ready", result["application"]["status"])
+
+    def test_reconciliation_can_use_local_evidence_in_the_application_folder(self):
+        identifier = self.add()["application"]["id"]
+        tracker.update(self.directory, identifier, "filled")
+        tracker.update(self.directory, identifier, "submission-pending")
+        tracker.update(self.directory, identifier, "submission-unknown")
+        private = self.directory / "unrelated.txt"
+        private.write_text("Unrelated workspace file", encoding="utf-8")
+        active = self.directory / "applications" / identifier
+        active.mkdir(parents=True)
+        receipt = active / "xac-nhan.txt"
+        receipt.write_text("Giả lập máy chủ xác nhận bị từ chối trước khi gửi.", encoding="utf-8")
+        for path in (private, Path("../../unrelated.txt"), Path("missing.txt")):
+            with self.subTest(path=path), self.assertRaises(tracker.TrackerError):
+                tracker.update(self.directory, identifier, "ready", note="Send failed", evidence_file=path)
+        with self.assertRaises(tracker.TrackerError):
+            tracker.update(self.directory, identifier, "ready", evidence_file=Path("xac-nhan.txt"))
+        result = tracker.update(self.directory, identifier, "ready", note="Observed test provider rejection",
+                                expect_status="submission-unknown", evidence_file=Path("xac-nhan.txt"))
+        record = result["application"]
+        self.assertEqual("ready", record["status"])
+        self.assertEqual(f"applications/{identifier}/xac-nhan.txt", record["history"][-1]["evidence_file"])
+        self.assertEqual("ready", tracker.read_store(self.directory)["applications"][0]["status"])
+        summary = self.directory / "public.csv"
+        tracker.export_csv(self.directory, summary, share_summary=True)
+        self.assertNotIn("xac-nhan", summary.read_text(encoding="utf-8-sig"))
 
     def test_uncertain_submission_can_be_confirmed_without_retry(self):
         identifier = self.add()["application"]["id"]

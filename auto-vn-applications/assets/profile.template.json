@@ -3,6 +3,7 @@
   "person": {
     "legal_name": null,
     "given_name": null,
+    "middle_name": null,
     "family_name": null,
     "preferred_name": null,
     "email": null,
@@ -12,6 +13,8 @@
     "postcode": null,
     "city": null,
     "state_or_territory": null,
+    "province_or_municipality": null,
+    "ward_or_commune": null,
     "country": null,
     "linkedin_url": null,
     "portfolio_url": null,
@@ -28,19 +31,24 @@
     "evidence_ids": []
   },
   "preferences": {
-    "market": "Australia",
-    "program_types": ["internship", "graduate"],
+    "market": "Việt Nam",
+    "program_types": ["internship", "fresher", "graduate", "management-trainee", "junior"],
+    "application_languages": [],
     "disciplines": [],
     "locations": [],
     "intakes": [],
     "available_from": null,
     "available_until": null,
+    "days_per_week_available": null,
+    "hours_per_week_available": null,
+    "schedule_in_users_words": null,
+    "internship_paperwork_in_users_words": null,
     "relocation": null,
     "remote_or_hybrid": null,
     "excluded_employers": [],
     "excluded_roles": [],
     "minimum_pay_in_users_words": null,
-    "display_timezone": "Australia/Sydney"
+    "display_timezone": "Asia/Ho_Chi_Minh"
   },
   "documents": {
     "master_cv": null,

@@ -27,17 +27,17 @@
   function detect(location) {
     const portal = location.protocol === "https:" && portals.find((entry) =>
       entry.host.test(location.hostname.toLowerCase()) && (!entry.path || entry.path.test(location.pathname)));
-    return portal ? { id: portal.id, name: portal.name } : { id: "generic", name: "Other application portal" };
+    return portal ? { id: portal.id, name: portal.name } : { id: "generic", name: "Cổng tuyển dụng" };
   }
 
   // These are identifiers on form controls. Match complete names. In particular,
   // "countryOfBirth", "previousCountry" and "referenceEmail" are different fields.
   const contact = {
     firstname: "givenName", givenname: "givenName", lastname: "familyName", familyname: "familyName",
-    surname: "familyName", fullname: "fullName", preferredname: "preferredName",
+    surname: "familyName", middlename: "middleName", fullname: "fullName", preferredname: "preferredName",
     email: "email", emailaddress: "email", phone: "phone", phonenumber: "phone",
     mobilenumber: "phone", addressline1: "addressLine1", addressline2: "addressLine2",
-    city: "city", suburb: "city", state: "state", postcode: "postcode", postalcode: "postcode",
+    city: "city", suburb: "city", state: "state", province: "state", postcode: "postcode", postalcode: "postcode",
     zipcode: "postcode", country: "country", linkedinurl: "linkedin", portfoliourl: "website",
     githuburl: "github",
   };
@@ -46,6 +46,7 @@
   const byPortal = {
     workday: {
       legalnamesectionfirstname: "givenName", legalnamesectionlastname: "familyName",
+      legalnamesectionmiddlename: "middleName",
       addresssectionaddressline1: "addressLine1", addresssectionaddressline2: "addressLine2",
       addresssectioncity: "city",
       addresssectionpostalcode: "postcode", addresssectioncountry: "country",

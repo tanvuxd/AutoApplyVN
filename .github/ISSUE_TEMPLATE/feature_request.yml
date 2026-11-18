@@ -1,16 +1,16 @@
-name: Improvement
-description: Suggest an Australian source, workflow or helper improvement.
-title: "[Idea]: "
+name: Đề xuất cải tiến
+description: Đề xuất nguồn việc làm Việt Nam, quy trình hoặc công cụ mới.
+title: "[Đề xuất] "
 body:
   - type: textarea
     id: use-case
     attributes:
-      label: What are you trying to do?
-      description: Describe the concrete situation and what would help.
+      label: Bạn đang muốn thực hiện việc gì?
+      description: Mô tả tình huống cụ thể và phần nào có thể cải thiện.
     validations:
       required: true
   - type: textarea
     id: evidence
     attributes:
-      label: Examples or sources
-      description: Link public employer/provider documentation where useful. Keep applicant details private.
+      label: Ví dụ hoặc nguồn
+      description: Gửi trang công khai của nhà tuyển dụng hoặc dùng ví dụ hư cấu.

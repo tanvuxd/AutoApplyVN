@@ -1,33 +1,21 @@
-# Contributing
+# Đóng góp cho AutoApply VN
 
-Thanks for helping make Australian early-careers applications easier to navigate.
+Chào đón cập nhật nguồn việc làm trong nước, ví dụ điều kiện tuyển fresher/thực tập, form tiếng Việt giả lập và bản sửa có thể tái hiện. Dùng dữ liệu tổng hợp hoặc đã xoá thông tin nhận diện khi gửi mẫu.
 
-Useful contributions include source/redirect updates, clearer eligibility examples, portable helper fixes and reproducible portal issues. Keep changes grounded in an observed problem. Avoid adding universal rules based on one employer's requirements.
+## Kiểm thử trước khi gửi thay đổi
 
-## Local checks
-
-Use Python 3.10 or newer. The scripts and tests use the standard library.
-
-```sh
-python3 -m unittest discover -s auto-au-applications/tests -v
-python3 -m unittest discover -s tests -v
-python3 scripts/install.py --agent both --dry-run
-python3 scripts/package_skill.py --help
+```powershell
+py -3 -m unittest discover -s tests -v
+py -3 -m unittest discover -s auto-vn-applications/tests -v
+npm ci --ignore-scripts
+npx playwright install chromium
+npm run test:browser
 ```
 
-On Windows use `py -3` in place of `python3`. Follow the CLI help for packaging an output without replacing a previous archive.
+Trên macOS/Linux, thay `py -3` bằng `python3`. Bộ kiểm thử chạy Chromium ở chế độ headless. Trên Linux có thể dùng `npx playwright install --with-deps chromium` để cài các thư viện hệ thống cần thiết.
 
-For changes to the browser extension, run the [Chromium tests](docs/VALIDATION.md#browser-extension-coverage). Use fictional applicants and local test forms. Build the installable ZIP with `python3 scripts/package_skill.py --extension`.
+Nếu thêm nguồn tuyển dụng, lưu link của nhà tuyển dụng hoặc tài liệu nhà cung cấp và mô tả cách kiểm tra. Giữ tên lệnh, trạng thái tracker và các trường hồ sơ đang dùng tương thích khi có thể. Kiểm tra [danh sách tệp đóng gói](scripts/package_skill.py) nếu đổi tên hoặc thêm tài nguyên trong skill.
 
-## Keep instructions and helpers aligned
+## Báo lỗi
 
-- Keep `SKILL.md` focused; put conditional detail in references.
-- Preserve unknown applicant facts and original evidence.
-- Check employer-specific eligibility and multiple-application rules rather than inventing defaults.
-- Distinguish filling, attempted submission and confirmed receipt.
-- Keep examples fictional and installation instructions portable.
-- Add meaningful behavioural tests for helper changes.
-
-Do not submit real CVs, transcripts, screenshots containing applicant details, tokens, passwords or application receipts. Use fictional/redacted fixtures. Application data belongs outside the source tree and installed skill.
-
-Open an issue with the trigger, expected result, actual result and relevant environment. For a pull request, describe the concrete change and checks run. By contributing, you agree that your contribution is distributed under the repository's MIT licence.
+Ghi hệ điều hành, agent, phiên bản Python hoặc Chromium, bước bị lỗi và kết quả mong đợi. Dùng hồ sơ hư cấu để người khác có thể tái hiện.

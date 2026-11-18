@@ -1,9 +1,9 @@
 {
-  "name": "autoapply-au-browser-tests",
-  "version": "0.3.0",
+  "name": "autoapply-vn-browser-tests",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test:browser": "node --test tests/extension.test.cjs"
+    "test:browser": "node --test --test-concurrency=1 tests/extension.test.cjs tests/workflow.test.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.1"

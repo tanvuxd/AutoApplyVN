@@ -1,31 +1,30 @@
 <!doctype html>
-<html lang="en-AU">
+<html lang="vi">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AutoApply AU</title>
+    <title>AutoApply VN</title>
     <link rel="stylesheet" href="popup.css" />
     <script src="profile.js" defer></script>
     <script src="popup.js" defer></script>
   </head>
   <body>
     <main>
-      <h1>AutoApply AU</h1>
+      <h1>AutoApply VN</h1>
       <section aria-labelledby="profile-title">
-        <h2 id="profile-title">Applicant profile</h2>
-        <p id="profile-summary">Checking this browser…</p>
-        <label for="profile-file">Import confirmed profile.json</label>
-        <input type="file" id="profile-file" accept=".json,application/json" />
-        <p class="note">
-          Imports contact details and a single qualification into this browser. Use only a profile you’ve
-          checked.
+        <h2 id="profile-title">Hồ sơ ứng viên</h2>
+        <p id="profile-summary">Đang kiểm tra hồ sơ đã lưu…</p>
+        <input type="file" id="profile-file" aria-describedby="profile-note" accept=".json,application/json" />
+        <label for="profile-file" class="file-button">Chọn tệp profile.json</label>
+        <p id="profile-note" class="note">
+          Dùng tệp hồ sơ đã kiểm tra. Tiện ích lưu thông tin liên hệ và tối đa một mục học vấn trong trình duyệt này.
         </p>
-        <button id="forget" class="link" type="button" disabled>Forget saved fields</button>
+        <button id="forget" class="link" type="button" disabled>Xóa thông tin đã lưu</button>
       </section>
       <section aria-labelledby="form-title">
-        <h2 id="form-title">Application form</h2>
+        <h2 id="form-title">Biểu mẫu ứng tuyển</h2>
         <p id="site"></p>
-        <button id="fill" type="button" disabled>Fill this page</button>
+        <button id="fill" type="button" disabled>Điền trang này</button>
         <output id="status" role="status"></output>
       </section>
     </main>

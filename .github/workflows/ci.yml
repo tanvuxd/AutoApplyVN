@@ -28,6 +28,6 @@ jobs:
       - name: Test distribution helpers
         run: python -m unittest discover -s tests -v
       - name: Test skill helpers
-        run: python -m unittest discover -s auto-au-applications/tests -v
+        run: python -m unittest discover -s auto-vn-applications/tests -v
       - name: Build portable skill
-        run: python scripts/package_skill.py --output dist/auto-au-applications-ci.zip
+        run: python scripts/package_skill.py --output dist/auto-vn-applications-ci.zip

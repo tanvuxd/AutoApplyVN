@@ -1,26 +1,26 @@
-name: Bug report
-description: Report a reproducible problem with the skill, helpers or setup.
-title: "[Bug]: "
+name: Báo lỗi
+description: Báo lỗi có thể tái hiện với skill, công cụ hay cài đặt.
+title: "[Lỗi] "
 body:
   - type: markdown
     attributes:
-      value: "Use fictional or redacted examples. Do not include real CVs, transcripts, credentials or application receipts."
+      value: Dùng thông tin hư cấu hoặc đã xoá dữ liệu cá nhân.
   - type: textarea
     id: problem
     attributes:
-      label: What happened?
-      description: Include the steps, expected result and actual result.
+      label: Bạn gặp lỗi gì?
+      description: Ghi các bước thực hiện, kết quả bạn mong đợi và kết quả thực tế.
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Environment
-      placeholder: "Codex or Claude Code; OS; Python version; release/commit"
+      label: Môi trường
+      placeholder: Codex hoặc Claude Code, hệ điều hành, phiên bản Python, phiên bản skill
     validations:
       required: true
   - type: textarea
     id: details
     attributes:
-      label: Reproduction details
-      description: Add a minimal fictional example or redacted error output.
+      label: Dữ liệu tái hiện
+      description: Thêm ví dụ hư cấu hoặc trích đoạn thông báo lỗi đã xoá thông tin riêng.

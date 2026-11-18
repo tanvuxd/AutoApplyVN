@@ -2,12 +2,20 @@
 """Check local application content; never fills or submits an application."""
 
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
+from urllib.parse import urlsplit
 
-PLACEHOLDER = re.compile(r"\[TODO\]|\[INSERT[^\]]*\]|\{\{[\s\S]*?\}\}|<YOUR[^>]*>", re.I)
+PLACEHOLDER = re.compile(
+    r"\[\s*(?:TODO\s*|(?:INSERT|(?:DIEN|CHEN)\s+(?:TAI DAY|THEM|TEN|THONG TIN|CAU TRA LOI)\b)[^\]]*)\]"
+    r"|\{\{[\s\S]*?\}\}"
+    r"|<\s*(?:YOUR|(?:DIEN|CHEN)\s+(?:TAI DAY|THEM|TEN|THONG TIN|CAU TRA LOI)\b)[^>]*>",
+    re.I,
+)
 KINDS = {"factual", "competency", "motivation", "self-report", "other"}
 VERDICTS = {"met", "not-met", "unknown"}
 ELIGIBILITY = {"eligible", "ineligible", "needs-clarification"}
@@ -16,6 +24,36 @@ ELIGIBILITY = {"eligible", "ineligible", "needs-clarification"}
 class SchemaError(Exception):
     def __init__(self, location, code):
         self.location, self.code = location, code
+
+
+def has_placeholder(answer):
+    decomposed = unicodedata.normalize("NFD", answer.casefold().replace("đ", "d"))
+    plain = "".join(character for character in decomposed if not unicodedata.combining(character))
+    return bool(PLACEHOLDER.search(plain))
+
+
+def is_web_url(value):
+    if not isinstance(value, str) or any(
+        character.isspace() or ord(character) < 32 or character == "\\" for character in value
+    ):
+        return False
+    try:
+        parts = urlsplit(value)
+        parts.port  # Reject malformed and out-of-range port numbers.
+        return bool(parts.scheme in {"http", "https"} and parts.hostname and parts.username is None)
+    except ValueError:
+        return False
+
+
+def is_zoned_timestamp(value):
+    if not isinstance(value, str):
+        return False
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
 
 
 def require(condition, location, code):
@@ -80,6 +118,9 @@ def validate_packet(packet):
     status = field(eligibility, "status", str, "packet.eligibility")
     require(status in ELIGIBILITY, "packet.eligibility.status", "unsupported_status")
     criteria = field(eligibility, "criteria", list, "packet.eligibility")
+    no_criteria_source = eligibility.get("no_mandatory_criteria_source_url")
+    require(no_criteria_source is None or type(no_criteria_source) is str,
+            "packet.eligibility.no_mandatory_criteria_source_url", "expected_str_or_null")
     for index, item in enumerate(criteria):
         location = f"packet.eligibility.criteria[{index}]"
         nonempty(field(item, "criterion", str, location), location + ".criterion")
@@ -114,7 +155,44 @@ def validate_packet(packet):
     return eligibility, blockers, questions
 
 
-def check(packet, profile):
+def submission_review_issues(packet):
+    issues = []
+
+    def issue(location, code):
+        issues.append({"location": location, "code": code})
+
+    opportunity = packet.get("opportunity")
+    if not isinstance(opportunity, dict):
+        issue("packet.opportunity", "opportunity_details_missing")
+    else:
+        if opportunity.get("live_state") != "open":
+            issue("packet.opportunity.live_state", "open_application_not_verified")
+        if not is_web_url(opportunity.get("application_url")):
+            issue("packet.opportunity.application_url", "application_destination_missing_or_invalid")
+        if not is_zoned_timestamp(opportunity.get("checked_at")):
+            issue("packet.opportunity.checked_at", "source_check_timestamp_missing_or_invalid")
+
+    submission = packet.get("submission")
+    channel = submission.get("channel") if isinstance(submission, dict) else None
+    if channel not in ("portal", "email"):
+        issue("packet.submission.channel", "submission_channel_missing_or_invalid")
+
+    review = packet.get("review")
+    if not isinstance(review, dict):
+        issue("packet.review", "submission_review_missing")
+        return issues
+    if not is_zoned_timestamp(review.get("reviewed_at")):
+        issue("packet.review.reviewed_at", "review_timestamp_missing_or_invalid")
+    if review.get("uploads_verified") is not True:
+        issue("packet.review.uploads_verified", "attachment_check_missing")
+    if channel == "portal" and review.get("portal_fields_inspected") is not True:
+        issue("packet.review.portal_fields_inspected", "portal_review_missing")
+    if channel == "email" and review.get("email_destination_verified") is not True:
+        issue("packet.review.email_destination_verified", "email_review_missing")
+    return issues
+
+
+def check(packet, profile, *, for_submission=False):
     evidence = validate_profile(profile)
     eligibility, blockers, questions = validate_packet(packet)
     issues = []
@@ -134,7 +212,12 @@ def check(packet, profile):
     criteria = eligibility["criteria"]
     if eligibility["status"] != "eligible":
         issue("packet.eligibility.status", "eligibility_unresolved_or_ineligible")
-    if not criteria:
+    no_criteria_source = eligibility.get("no_mandatory_criteria_source_url")
+    if no_criteria_source and not is_web_url(no_criteria_source):
+        issue("packet.eligibility.no_mandatory_criteria_source_url", "criterion_source_invalid")
+    if criteria and no_criteria_source:
+        issue("packet.eligibility.no_mandatory_criteria_source_url", "eligibility_inconsistent")
+    if not criteria and not no_criteria_source:
         issue("packet.eligibility.criteria", "eligibility_checklist_missing")
     for index, item in enumerate(criteria):
         location = f"packet.eligibility.criteria[{index}]"
@@ -145,6 +228,8 @@ def check(packet, profile):
         if item["verdict"] == "met":
             if not item["source_url"].strip():
                 issue(location + ".source_url", "criterion_source_missing")
+            elif not is_web_url(item["source_url"]):
+                issue(location + ".source_url", "criterion_source_invalid")
             if not item["applicant_evidence_ids"]:
                 issue(location + ".applicant_evidence_ids", "criterion_evidence_missing")
         check_evidence(item["applicant_evidence_ids"], location + ".applicant_evidence_ids")
@@ -164,13 +249,16 @@ def check(packet, profile):
             issue(location + ".answer", "word_limit_exceeded")
         if item["max_characters"] is not None and characters > item["max_characters"]:
             issue(location + ".answer", "character_limit_exceeded")
-        if PLACEHOLDER.search(answer):
+        if has_placeholder(answer):
             issue(location + ".answer", "template_token_present")
         check_evidence(item["evidence_ids"], location + ".evidence_ids")
         if answer.strip() and item["kind"] in {"factual", "competency"} and not item["evidence_ids"]:
             issue(location + ".evidence_ids", "answer_evidence_missing")
+    if for_submission:
+        issues.extend(submission_review_issues(packet))
     return {
         "mechanically_ready": not issues, "issues": issues, "question_counts": counts,
+        "stage": "recorded-review" if for_submission else "content",
         "counting": "Characters are Unicode code points; words are whitespace-delimited tokens. Portal rules may differ.",
         "scope": "Mechanical content checks only; does not verify truth, applicant consent, portal completion or submission.",
     }
@@ -178,7 +266,7 @@ def check(packet, profile):
 
 def read_json(path, location):
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8-sig"))
     except OSError as exc:
         raise SchemaError(location, "io_error") from exc
     except (ValueError, UnicodeError) as exc:
@@ -189,9 +277,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", metavar="PACKET", type=Path)
     parser.add_argument("--profile", required=True, metavar="PROFILE", type=Path)
+    parser.add_argument("--for-submission", action="store_true", help="Also check recorded destination and review metadata")
     args = parser.parse_args(argv)
     try:
-        result = check(read_json(args.packet, "packet"), read_json(args.profile, "profile"))
+        result = check(read_json(args.packet, "packet"), read_json(args.profile, "profile"),
+                       for_submission=args.for_submission)
         code = 0 if result["mechanically_ready"] else 1
     except SchemaError as exc:
         result = {"mechanically_ready": False, "issues": [{"location": exc.location, "code": exc.code}]}

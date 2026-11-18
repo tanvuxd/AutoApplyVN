@@ -1,5 +1,5 @@
 (() => {
-  const id = "autoapply-au-toolbar";
+  const id = "autoapply-vn-toolbar";
   const platform = globalThis.AutoApplyPlatforms.detect(location, document);
   if (platform.id === "generic") return;
   let dismissed = false;
@@ -8,6 +8,7 @@
     if (!globalThis.AutoApplyFill.hasApplicantField(platform.id)) return;
     const host = document.createElement("div");
     host.id = id;
+    host.lang = "vi";
     host.style.cssText =
       "all:initial!important;position:fixed!important;bottom:14px!important;right:14px!important;z-index:2147483646!important";
     const shadow = host.attachShadow({ mode: "open" });
@@ -18,13 +19,13 @@
     const button = document.createElement("button");
     button.id = "autoapply-fill";
     button.type = "button";
-    button.textContent = "Fill with AutoApply AU";
+    button.textContent = "Điền bằng AutoApply VN";
     const report = document.createElement("output");
     report.setAttribute("role", "status");
     const hide = document.createElement("button");
     hide.type = "button";
     hide.textContent = "×";
-    hide.title = "Hide the autofill toolbar on this page";
+    hide.title = "Ẩn thanh điền thông tin trên trang này";
     hide.setAttribute("aria-label", hide.title);
     hide.style.marginLeft = "3px";
     hide.addEventListener("click", (event) => {
@@ -41,22 +42,22 @@
         const startUrl = location.href;
         const current = globalThis.AutoApplyPlatforms.detect(location, document);
         if (current.id !== platform.id || !globalThis.AutoApplyFill.hasApplicantField(current.id)) {
-          report.textContent = "Open an application step with applicant fields.";
+          report.textContent = "Hãy mở bước có các trường thông tin của ứng viên.";
           return;
         }
         const { confirmedFields } = await chrome.storage.local.get("confirmedFields");
         if (location.href !== startUrl) {
-          report.textContent = "The page changed. Check the application step before filling.";
+          report.textContent = "Trang đã thay đổi. Hãy kiểm tra biểu mẫu trước khi điền.";
           return;
         }
         if (!confirmedFields || !Object.keys(confirmedFields).length) {
-          report.textContent = "Open the AutoApply AU extension and import your confirmed profile.json.";
+          report.textContent = "Hãy mở tiện ích AutoApply VN và chọn tệp profile.json đã kiểm tra.";
           return;
         }
         const result = await globalThis.AutoApplyFill.run(confirmedFields);
         report.textContent = globalThis.AutoApplyFill.describe(result);
       } catch {
-        report.textContent = "Could not finish this fill. Inspect the fields before trying again.";
+        report.textContent = "Chưa thể điền hết. Hãy kiểm tra biểu mẫu trước khi thử lại.";
       } finally {
         button.disabled = false;
       }

@@ -9,6 +9,9 @@
     "requisition_id": null,
     "location": null,
     "intake": null,
+    "work_mode": null,
+    "compensation_in_source_words": null,
+    "application_language": null,
     "discovery_urls": [],
     "application_url": null,
     "live_state": "unverified",
@@ -29,17 +32,21 @@
   },
   "eligibility": {
     "status": "needs-clarification",
+    "no_mandatory_criteria_source_url": null,
     "criteria": []
   },
   "documents": [],
   "questions": [],
-  "blockers": ["Opportunity, profile and required portal fields have not been verified."],
+  "blockers": ["Cần xác minh tin tuyển dụng, hồ sơ và các trường bắt buộc."],
   "review": {
     "portal_fields_inspected": false,
+    "email_destination_verified": false,
     "uploads_verified": false,
     "reviewed_at": null
   },
   "submission": {
+    "channel": null,
+    "delivery_state": null,
     "attempted_at": null,
     "confirmation_text": null,
     "confirmation_reference": null,

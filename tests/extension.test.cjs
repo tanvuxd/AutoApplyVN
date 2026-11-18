@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { before, after, test } = require("node:test");
 const { chromium } = require("playwright");
-const clickPopupFill = require("./extension-action.cjs");
+const { clickPopupFill, expectPopupFillDisabled } = require("./extension-action.cjs");
 
 const extensionPath = path.resolve(__dirname, "../browser-extension");
 const profile = {
@@ -45,18 +45,19 @@ async function loadFixture(t, url, content, adjacent = "") {
   return page;
 }
 
-async function importProfile() {
+async function importProfile(candidate = profile, prefix = "") {
   const settings = await context.newPage();
   try {
     await settings.goto(extensionUrl);
     await settings.locator("#profile-file").setInputFiles({
-      name: "profile.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(profile)),
+      name: "profile.json", mimeType: "application/json", buffer: Buffer.from(prefix + JSON.stringify(candidate)),
     });
-    await settings.waitForFunction(async () =>
-      (await chrome.storage.local.get("confirmedFields")).confirmedFields?.givenName === "Alex Kim");
+    await settings.waitForFunction(async expected =>
+      (await chrome.storage.local.get("confirmedFields")).confirmedFields?.fullName === expected,
+    candidate.person.legal_name);
     const stored = await settings.evaluate(async () => (await chrome.storage.local.get("confirmedFields")).confirmedFields);
-    assert.equal(stored.fullName, profile.person.legal_name);
-    assert.equal(stored.postcode, "0800");
+    assert.equal(stored.givenName, candidate.person.given_name);
+    assert.equal(stored.postcode, candidate.person.postcode);
     assert(!JSON.stringify(stored).includes("private-cv"));
     assert(!JSON.stringify(stored).includes("Private example"));
   } finally {
@@ -103,7 +104,9 @@ const portals = [
   ["PageUp", "https://secure.dc2.pageuppeople.com/apply/123/applicationForm/42", 'name="firstName"', "Alex Kim"],
 ];
 
-const fillButton = page => page.locator("#autoapply-au-toolbar #autoapply-fill");
+const toolbar = page => page.locator("#autoapply-vn-toolbar");
+const fillButton = page => toolbar(page).locator("#autoapply-fill");
+const fillStatus = page => toolbar(page).getByRole("status");
 const field = (page, key) => page.locator(`[data-check="${key}"]`);
 
 for (const [name, url, attributes, expected] of portals) {
@@ -118,7 +121,7 @@ for (const [name, url, attributes, expected] of portals) {
     await fill.click();
     await page.waitForFunction(expected =>
       document.querySelector('[data-check="candidate"]').value === expected, expected);
-    const report = page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: name });
+    const report = fillStatus(page).filter({ hasText: name });
     await report.waitFor();
     assert(!(await report.innerText()).includes(expected), "The report lists field names, not private values");
     assert.equal(await field(page, "email").inputValue(), "my-edit@example.invalid");
@@ -146,8 +149,14 @@ test("Workday preserves protected, hidden, history and manually entered values",
   `);
   await fillButton(page).waitFor();
   // A page script cannot use the extension's public button to trigger a fill.
-  await fillButton(page).evaluate(el => el.click());
+  await fillButton(page).evaluate(el => {
+    el.click();
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+  });
   assert.equal(await field(page, "postcode").inputValue(), "");
+  assert.equal(await page.evaluate(() => typeof globalThis.AutoApplyFill), "undefined");
+  assert.equal(await page.evaluate(() => window.submits), 0);
   await fillButton(page).click();
   await page.waitForFunction(() => document.querySelector('[data-check="postcode"]').value === "0800");
   for (const key of ["readonly", "hidden", "disabled", "history", "sponsor", "file"]) {
@@ -234,7 +243,7 @@ test("a conditional question that changes meaning during a fill is rechecked", a
   `);
   await fillButton(page).click();
   await page.waitForFunction(() => document.querySelector("#next").name === "recruiterEmail");
-  await page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: /\S/ }).waitFor();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
   assert.equal(await field(page, "repurposed").inputValue(), "");
 });
 
@@ -248,7 +257,7 @@ test("only the applicant's details are filled beside references, job alerts and 
   `, `<form><h2>Job alerts</h2><label>Email address <input name="email" data-check="alert"></label>
     <button type="submit">Sign me up</button></form>`);
   await fillButton(page).click();
-  await page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: /\S/ }).waitFor();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
   assert.equal(await field(page, "linkedin").inputValue(), profile.person.linkedin_url);
   assert.equal(await field(page, "below").inputValue(), profile.person.legal_name);
   for (const key of ["referee", "trap", "alert"]) assert.equal(await field(page, key).inputValue(), "", key);
@@ -261,7 +270,7 @@ test("a single-page portal changing job requisition ends the active fill", async
   `);
   await fillButton(page).click();
   await page.waitForURL(/\/job\/98\//);
-  await page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: /\S/ }).waitFor();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
   assert.equal(await field(page, "other-role").inputValue(), "");
   assert.equal(await page.evaluate(() => window.submits), 0);
 });
@@ -318,7 +327,7 @@ test("a Greenhouse-style React Select opens on mousedown and preserves a rendere
     </script>
   `);
   await fillButton(page).click();
-  await page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: /\S/ }).waitFor();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
   assert.equal(await page.locator("#selected-city").innerText(), "Darwin");
   assert.equal(await page.locator("#existing-control .select__single-value").innerText(), "Victoria");
   assert.equal(await page.locator("#existing-control").getAttribute("data-opened"), null);
@@ -328,7 +337,7 @@ test("an unrelated hostname resembling a portal does not receive the extension t
   const page = await loadFixture(t, "https://jobs.lever.co.example.invalid/fixture/apply",
     '<label>Full name <input autocomplete="name" data-check="fullName"></label>');
   await page.waitForLoadState("load");
-  assert.equal(await page.locator("#autoapply-au-toolbar").count(), 0);
+  assert.equal(await toolbar(page).count(), 0);
   assert.equal(await field(page, "fullName").inputValue(), "");
 });
 
@@ -344,21 +353,28 @@ test("clicking Fill in an embedded Greenhouse form leaves its parent and a sibli
   const child = page.frameLocator('iframe[title="Application"]');
   const other = page.frameLocator('iframe[title="Other"]');
   await fillButton(child).click();
-  await child.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: "Greenhouse" }).waitFor();
+  await fillStatus(child).filter({ hasText: "Greenhouse" }).waitFor();
   assert.equal(await field(child, "contact").inputValue(), profile.person.email);
   assert.equal(await field(page, "contact").inputValue(), "");
   assert.equal(await field(other, "contact").inputValue(), "");
-  assert.equal(await page.locator("#autoapply-au-toolbar").count(), 0);
-  assert.equal(await other.locator("#autoapply-au-toolbar").count(), 0);
+  assert.equal(await toolbar(page).count(), 0);
+  assert.equal(await toolbar(other).count(), 0);
 });
 
 test("a user can explicitly fill labelled fields on a custom employer domain from the real extension popup", async t => {
   const page = await loadFixture(t, "https://careers.example.invalid/graduate/apply",
     '<label>Email address <input type="email" data-check="contact"></label>');
-  assert.equal(await page.locator("#autoapply-au-toolbar").count(), 0);
+  assert.equal(await toolbar(page).count(), 0);
   await clickPopupFill(page, extensionUrl);
   await page.waitForFunction(expected => document.querySelector("input").value === expected, profile.person.email);
   assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("the real extension popup does not offer to fill an HTTP page", async t => {
+  const page = await loadFixture(t, "http://careers.example.invalid/graduate/apply",
+    '<label>Email address <input type="email" data-check="contact"></label>');
+  await expectPopupFillDisabled(page, extensionUrl);
+  assert.equal(await field(page, "contact").inputValue(), "");
 });
 
 test("forgetting the profile removes it from the next application", async t => {
@@ -369,10 +385,225 @@ test("forgetting the profile removes it from the next application", async t => {
     await settings.waitForFunction(async () => !(await chrome.storage.local.get("confirmedFields")).confirmedFields);
     const page = await loadFixture(t, portals[1][1], '<input id="first_name" data-check="candidate">');
     await fillButton(page).click();
-    await page.locator("#autoapply-au-toolbar [role=status]").filter({ hasText: "import" }).waitFor();
+    await fillStatus(page).filter({ hasText: "chọn tệp profile.json" }).waitFor();
     assert.equal(await field(page, "candidate").inputValue(), "");
   } finally {
     await settings.close();
     await importProfile();
   }
+});
+
+const vietnameseProfile = {
+  schema_version: 1,
+  person: {
+    legal_name: "Trần Ánh Thư",
+    family_name: "Trần",
+    middle_name: "Ánh",
+    given_name: "Thư",
+    email: "thu@example.invalid",
+    phone: "+84 912 345 678",
+    address_line_1: "123 Đường Mẫu",
+    city: "Hồ Chí Minh",
+    state_or_territory: "NT",
+    province_or_municipality: "TP.HCM",
+    ward_or_commune: "Tân Định",
+    postcode: "70000",
+    country: "VN",
+  },
+  education: [{ institution: "Trường Đại học Mẫu", major: "Kỹ thuật phần mềm" }],
+};
+
+test("a bilingual application fills Vietnamese names, address and one qualification", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile, "\uFEFF");
+  const page = await loadFixture(t, portals[0][1], `
+    <label>Họ và tên / Full name <input data-check="fullName"></label>
+    <label>Họ <input data-check="familyName"></label>
+    <label>Tên đệm (không bắt buộc) <input data-check="middleName"></label>
+    <label>Ten <input data-check="givenName"></label>
+    <label>Số nhà và tên đường <input data-check="address"></label>
+    <label>Tỉnh / Thành phố <select name="state" data-check="province">
+      <option value="">Vui lòng chọn tỉnh/thành phố</option>
+      <option value="hn">Hà Nội</option><option value="hcm">Thành phố Hồ Chí Minh</option>
+    </select></label>
+    <label>Thành phố <input data-check="city"></label>
+    <label>Phuong / Xa <select data-check="ward">
+      <option value="">-- Chọn phường/xã --</option>
+      <option value="other">Tân Dĩnh</option><option value="correct">Tan Dinh</option>
+    </select></label>
+    <label>Mã bưu chính <input data-check="postcode"></label>
+    <label>Quốc gia cư trú <select data-check="country">
+      <option value="">-- Chọn --</option><option value="VN">Việt Nam</option>
+    </select></label>
+    <fieldset><legend>Học vấn</legend>
+      <label>Tên trường đại học <input data-check="school"></label>
+      <label>Chuyen nganh <input data-check="major"></label>
+    </fieldset>
+  `);
+  const button = fillButton(page);
+  assert.equal(await button.innerText(), "Điền bằng AutoApply VN");
+  assert.equal(await field(page, "fullName").inputValue(), "");
+  await button.click();
+  const report = fillStatus(page).filter({ hasText: "Đã điền 12 trường" });
+  await report.waitFor();
+  assert(!(await report.innerText()).includes(vietnameseProfile.person.legal_name));
+  const expected = {
+    fullName: "Trần Ánh Thư", familyName: "Trần", middleName: "Ánh", givenName: "Thư",
+    address: "123 Đường Mẫu", province: "hcm", city: "Hồ Chí Minh", ward: "correct",
+    postcode: "70000", country: "VN", school: "Trường Đại học Mẫu", major: "Kỹ thuật phần mềm",
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    assert.equal(await field(page, key).inputValue(), value, key);
+  }
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("Vietnamese phone formatting preserves the stored value unless the field has a unique compatible format", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile);
+  const page = await loadFixture(t, portals[4][1], String.raw`
+    <label>SĐT <input type="tel" data-check="saved"></label>
+    <label>Số điện thoại <input type="tel" pattern="0[0-9]{9}" maxlength="10" data-check="national"></label>
+    <label>So dien thoai <input type="tel" pattern="\+84[0-9]{9}" data-check="international"></label>
+    <label>Điện thoại <input type="tel" pattern="(?:0|\+84)[0-9]{9}" data-check="ambiguous"></label>
+    <label>Điện thoại <input type="tel" maxlength="9" data-check="without-prefix"></label>
+    <label>Số điện thoại <input type="tel" data-check="existing" value="0900000000"></label>
+  `);
+  await fillButton(page).click();
+  await fillStatus(page).filter({ hasText: "Đã điền 3 trường" }).waitFor();
+  assert.equal(await field(page, "saved").inputValue(), vietnameseProfile.person.phone);
+  assert.equal(await field(page, "national").inputValue(), "0912345678");
+  assert.equal(await field(page, "international").inputValue(), "+84912345678");
+  assert.equal(await field(page, "ambiguous").inputValue(), "");
+  assert.equal(await field(page, "without-prefix").inputValue(), "");
+  assert.equal(await field(page, "existing").inputValue(), "0900000000");
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("Vietnamese contact filling skips references, unrelated forms, protected fields and conflicting bilingual labels", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile);
+  const page = await loadFixture(t, portals[1][1], `
+    <label>Email liên hệ <input type="email" data-check="contact"></label>
+    <div><h3>Thông tin liên hệ của người giới thiệu</h3>
+      <label>Email <input name="email" data-check="reference"></label>
+    </div>
+    <label>Tên / Family name <input name="firstName" data-check="conflicting-label"></label>
+    <label>Quốc tịch <input name="country" data-check="nationality"></label>
+    <label>Quốc gia <input data-check="calling-country"></label>
+    <label>Quận/Huyện <input name="city" data-check="district"></label>
+    <label>Số căn cước <input autocomplete="tel" data-check="identity"></label>
+    <label><input type="checkbox" data-check="consent">Tôi đồng ý</label>
+  `, `
+    <form><h2>Thông báo việc làm</h2><label>Email <input name="email" data-check="alert"></label>
+      <button type="submit">Đăng ký nhận tin</button></form>
+    <form aria-label="Đăng nhập"><label>Email <input name="email" data-check="login"></label>
+      <button type="submit">Tiếp tục</button></form>
+  `);
+  await fillButton(page).click();
+  await fillStatus(page).filter({ hasText: "Đã điền 1 trường" }).waitFor();
+  assert.equal(await field(page, "contact").inputValue(), vietnameseProfile.person.email);
+  for (const key of ["reference", "conflicting-label", "nationality", "calling-country", "district", "identity", "alert", "login"]) {
+    assert.equal(await field(page, key).inputValue(), "", key);
+  }
+  assert.equal(await field(page, "consent").isChecked(), false);
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("a select with distinct accented Vietnamese place names only uses the exact choice", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile);
+  const page = await loadFixture(t, portals[4][1], `
+    <label>Xã/Phường <select data-check="ward">
+      <option value="">Chọn</option>
+      <option value="unrelated">Tân Dĩnh</option>
+      <option value="similar">Tân Dịnh</option>
+      <option value="correct">Tân Định</option>
+    </select></label>
+    <label>Phường/Xã <select data-check="ambiguous">
+      <option value="">Chọn</option>
+      <option value="folded">Tan Dinh</option>
+      <option value="correct">Tân Định</option>
+    </select></label>
+  `);
+  await fillButton(page).click();
+  await fillStatus(page).filter({ hasText: "Đã điền 1 trường" }).waitFor();
+  assert.equal(await field(page, "ward").inputValue(), "correct");
+  assert.equal(await field(page, "ambiguous").inputValue(), "");
+});
+
+test("a combined surname and middle name uses explicit fields and never splits a legal name", async t => {
+  t.after(() => importProfile());
+  const incompleteProfile = structuredClone(vietnameseProfile);
+  incompleteProfile.person.legal_name = "Trần Minh Thư";
+  incompleteProfile.person.middle_name = null;
+  await importProfile(incompleteProfile);
+  const page = await loadFixture(t, "https://recruitment.example.invalid/viec-lam/ung-tuyen", `
+    <label>Họ và tên lót <input data-check="surname"></label>
+    <label>Tên <input data-check="given"></label>
+    <label for="email">Email</label><input id="email" type="email" data-check="email">
+    <label><input type="checkbox" data-check="consent">Tôi đồng ý cung cấp thông tin</label>
+  `);
+  assert.equal(await toolbar(page).count(), 0);
+  await clickPopupFill(page, extensionUrl);
+  await page.waitForFunction(() => document.querySelector('[data-check="given"]').value === "Thư");
+  assert.equal(await field(page, "surname").inputValue(), "");
+
+  await importProfile(vietnameseProfile);
+  await clickPopupFill(page, extensionUrl);
+  await page.waitForFunction(() => document.querySelector('[data-check="surname"]').value === "Trần Ánh");
+  assert.equal(await field(page, "email").inputValue(), vietnameseProfile.person.email);
+  assert.equal(await field(page, "consent").isChecked(), false);
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("bare contact and passwordless login forms stay empty next to the application", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile);
+  const page = await loadFixture(t, portals[4][1], `
+    <label>Email liên hệ <input type="email" data-check="applicant"></label>
+    <div id="phoneCountry"><label>Quốc gia <select data-check="calling-country">
+      <option value="">Chọn</option><option value="+84">Việt Nam</option>
+    </select></label></div>
+    <div><h3>Thông tin người tham khảo</h3>
+      <label>Email <input type="email" data-check="reference"></label>
+    </div>
+  `, `
+    <form action="/vi/lien-he"><h2>Liên hệ</h2><label>Email <input type="email" data-check="site-contact"></label>
+      <button>Gửi liên hệ</button></form>
+    <form action="/dang-nhap"><label>Email <input type="email" data-check="login-action"></label>
+      <button>Tiếp tục</button></form>
+    <form><label>Email <input type="email" data-check="login-button"></label>
+      <button>Đăng nhập</button></form>
+  `);
+  await fillButton(page).click();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
+  assert.equal(await field(page, "applicant").inputValue(), vietnameseProfile.person.email);
+  for (const key of ["calling-country", "reference", "site-contact", "login-action", "login-button"]) {
+    assert.equal(await field(page, key).inputValue(), "", key);
+  }
+  assert.equal(await page.evaluate(() => window.submits), 0);
+});
+
+test("dropdown controls cannot forward clicks to or become a native submit button", async t => {
+  t.after(() => importProfile());
+  await importProfile(vietnameseProfile);
+  const page = await loadFixture(t, portals[4][1], `
+    <label>Họ và tên <input data-check="fullName"></label>
+    <button type="button" role="combobox" aria-label="Tỉnh" aria-expanded="true" aria-controls="province">
+      Chọn</button>
+    <div id="province" role="listbox">
+      <label role="option" for="send-application">Thành phố Hồ Chí Minh</label>
+    </div>
+    <label role="combobox" for="send-application" aria-label="Phường" aria-controls="ward">Chọn</label>
+    <div id="ward" role="listbox" hidden><span role="option">Tân Định</span></div>
+    <input role="combobox" aria-label="Tỉnh" data-check="changed-control"
+      onmousedown="this.type='submit'">
+    <button id="send-application" type="submit">Gửi hồ sơ</button>
+  `);
+  await fillButton(page).click();
+  await fillStatus(page).filter({ hasText: /\S/ }).waitFor();
+  assert.equal(await field(page, "fullName").inputValue(), vietnameseProfile.person.legal_name);
+  assert.equal(await field(page, "changed-control").getAttribute("type"), "submit");
+  assert.equal(await page.evaluate(() => window.submits), 0);
 });

@@ -1,58 +1,57 @@
-# Validation and current limits
+# Kết quả kiểm thử AutoApply VN
 
-This is an early release. Distinguish tested local behaviour from browser/portal support that still needs field testing.
+Kết quả ngày 18/11/2026 theo giờ Việt Nam. Các bài kiểm thử trình duyệt dùng hồ sơ hư cấu và biểu mẫu giả lập. Việc kiểm tra nguồn thật chỉ đọc danh sách tuyển dụng công khai.
 
-## Local helper checks
+| Môi trường | Kết quả |
+| --- | --- |
+| Windows · Python 3.10.11, 3.13.11 và 3.14.6 | 92/92 mỗi phiên bản, gồm 13 bài cài đặt và đóng gói, 79 bài kiểm tra công cụ của skill. |
+| Windows · Chromium với Playwright 1.65.1 | 36/36, gồm 35 bài kiểm tra tiện ích và một luồng dùng gói phát hành. |
+| Windows · Microsoft Edge với Playwright 1.65.1 | 36/36 với cùng bộ kiểm thử trình duyệt. |
 
-The application helpers have behavioural tests covering:
+Đợt chạy lặp trình duyệt kéo dài gần 96 phút, gồm 133 lượt đầy đủ và 4.788 lượt kiểm thử, tất cả đều đạt. Các lượt luân phiên Chromium và Edge, Node.js 22 và 24, cùng ba phiên bản Python trong bảng.
 
-- Duplicate detection across tracking parameters, intakes, locations, streams and requisitions.
-- Existing records, malformed stores, exclusive writer locks and preservation of prior data.
-- Observed confirmation requirements and interrupted-submission recovery.
-- CSV formula neutralisation and preservation of previous exports.
-- Required answers, word/character limits and explicit template tokens.
-- Verified evidence references, inconsistent eligibility and incomplete draft templates.
-- Readiness reports that omit applicant answer text.
-- Google Sheets destination binding, which records are pending and acknowledgement of verified row revisions.
+Cấu hình CI chạy Python 3.10 và 3.13 trên Linux, Windows và macOS. Luồng trình duyệt CI chạy Chromium trên Linux. Xem lịch sử của hai luồng để đối chiếu kết quả theo commit. [CI Python](../.github/workflows/ci.yml) · [CI trình duyệt](../.github/workflows/browser-tests.yml)
 
-The public distribution adds tests for installation and ZIP packaging. The [CI workflow](../.github/workflows/ci.yml) shows the exact Python/OS matrix and the results for each commit. A green CI result establishes these checks, not compatibility with every employer portal.
+## Hồ sơ và ứng tuyển
 
-## Independent fictional dry run
+- **Tracker cục bộ.** Kiểm tra phát hiện tin trùng theo URL và mã tuyển dụng, giữ dữ liệu cũ, khóa ghi, nhập tin đã chọn, hạn nộp theo ngày Việt Nam, trường hợp gửi chưa rõ, từ chối lần gửi lặp và xuất CSV bảo toàn dữ liệu. Các bài kiểm tra Google Sheets chạy trên trạng thái cục bộ, gồm liên kết đúng đích, giữ mã có số 0 đầu, chỉ đưa các trường đã cho phép vào dòng đồng bộ và từ chối xác nhận một phiên bản cũ. [Bài kiểm tra tracker](../auto-vn-applications/tests/test_application_tracker.py)
+- **Kiểm tra nội dung và bước duyệt.** Kiểm tra bằng chứng, giới hạn câu trả lời, dữ liệu tiếng Việt, mẫu còn để trống, trạng thái tin và thông tin ghi ở bước duyệt. Báo cáo trả mã câu hỏi, số từ/ký tự và lỗi kiểm tra. Câu trả lời lưu trong hồ sơ cục bộ. [Bài kiểm tra gói hồ sơ](../auto-vn-applications/tests/test_check_packet.py)
+- **Đóng gói và điền nhanh.** Các bài kiểm tra xác nhận gói cài có đúng tệp dự kiến, giữ giấy phép và dữ liệu đã có. Trình duyệt nạp tiện ích, dùng nút điền thật trên các biểu mẫu giả lập của 12 nhóm cổng ứng viên và các biểu mẫu tiếng Việt. Các trường hợp bao gồm họ tên có dấu, số điện thoại, tỉnh/thành, iframe, trường nhạy cảm và bảo toàn nội dung người dùng đã nhập. [Bài kiểm tra cài đặt và ZIP](../tests/test_distribution.py) · [Bài kiểm tra tiện ích](../tests/extension.test.cjs)
+- **Luồng từ gói phát hành.** Bài kiểm tra tạo hai ZIP và cài skill vào một dự án tạm. Tiện ích từ ZIP nhập hồ sơ có tên tiếng Việt rồi điền biểu mẫu giả lập. Sau khi chọn trạng thái sinh viên, trình duyệt hiện trường tháng hoàn thành. Bài kiểm tra điền tháng, đính kèm CV giả lập và xác nhận lệnh kiểm tra trước khi gửi từ chối hồ sơ còn thiếu dữ liệu duyệt. Sau khi kiểm tra lại và đăng ký lần gửi trong tracker, máy chủ cục bộ nhận đúng một lượt cùng toàn bộ trường và nội dung tệp. Bài kiểm tra đọc biên nhận cho đúng vị trí, lưu `submitted`, đối chiếu mã hồ sơ và xác nhận tracker từ chối yêu cầu gửi lặp. [Bài kiểm tra luồng hoàn chỉnh](../tests/workflow.test.cjs)
 
-The first workflow evaluation used supplied fictional adverts and applicant facts without accessing any real accounts. It:
+Trong một lượt đánh giá độc lập, agent dùng ba tin giả lập. Tin thực tập SQL tại TP.HCM yêu cầu đi làm bốn ngày mỗi tuần và giấy xác nhận. Agent đối chiếu các dữ kiện, giữ hạn 17:00 và chuẩn bị hồ sơ để xem trước. Tin thứ hai có điều kiện tốt nghiệp trước tháng 12/2026 mà ứng viên chưa đáp ứng. Tin thứ ba mới nhận đăng ký quan tâm, còn thiếu dữ kiện GPA. Câu trả lời mẫu 15 từ đạt yêu cầu tối đa 40 từ và bản 41 từ bị từ chối. Lượt này phát hiện bảng hạn từng bỏ giờ nộp cụ thể và ghi sai rằng một tin sẽ giữ nguyên hạn trong khi khả năng đóng sớm chưa rõ. Hai trường hợp đã được sửa và đưa vào bài kiểm tra tracker. [Bài kiểm tra lịch hạn](../auto-vn-applications/tests/test_application_tracker.py)
 
-- Preserved unknown citizenship/work-rights information instead of treating it as eligible.
-- Identified a qualification-completion date conflicting with a mandatory internship window.
-- Recorded a user-reported interrupted attempt as `submission-unknown` without fabricating readiness or receipt.
-- Rejected a retry/reset without reconciliation evidence.
-- Produced local profiles, packets, tracker records and factual preparation briefs.
+Một lượt thử tải nhập 400 tin theo bốn lô, rồi nhập lại để đối chiếu ID và dữ liệu lưu. Trong 16 tiến trình cùng đăng ký quyền xử lý một hồ sơ, một tiến trình thành công. Mô phỏng đồng bộ từ chối xác nhận cũ và giữ link riêng ở máy. Một lượt kiểm tra ngẫu nhiên với 1.000 seed dùng 800.000 đầu vào hạn nộp, 25.000 tin hư cấu và 6.000 lần tranh quyền xử lý trong các workspace tạm. Mỗi workspace giữ đúng ID, lần gửi duy nhất và kết quả xuất CSV. [Bài kiểm tra tracker](../auto-vn-applications/tests/test_application_tracker.py) · [Bài kiểm tra cách ghi hạn](../auto-vn-applications/tests/test_parse_deadline.py)
 
-No website was filled or submitted during that evaluation. The fixtures and execution files are not included as a real applicant profile.
+Lượt kiểm tra khôi phục mô phỏng lỗi ghi hồ sơ, lỗi thay thế tracker và mất phản hồi sau khi một tiến trình đã đăng ký lần gửi. Dữ liệu cũ được giữ khi thao tác ghi thất bại. Lần gửi chưa rõ vẫn hiện trong danh sách cần đối chiếu và có thể ghi nhận biên nhận đến muộn cho đúng vị trí. Codex App Server đã phát hiện bản cài của skill trong phạm vi dự án.
 
-A later browser test used Edge and a local fictional employer form. Selecting the applicant's study stage revealed a required completion-month field. The agent filled it, uploaded the fictional CV, checked the displayed answers and filename, and recorded a pending attempt. The test server received one submission with the expected fields and file bytes. The browser displayed a role-specific receipt, which the agent recorded in the tracker.
+Bản ZIP phát hành đạt 171 kịch bản khôi phục trong gần 108 phút trên ba phiên bản Python. Các kịch bản luân phiên mô phỏng tranh quyền gửi, tiến trình dừng khi đang giữ khóa, mất phản hồi sau khi ghi trạng thái, và một mục lỗi ở cuối lô nhập. Mỗi lượt xác minh lại lịch sử hồ sơ, trạng thái cần đối chiếu, từ chối xác nhận đồng bộ cũ và CSV chia sẻ.
 
-## Browser extension coverage
+Một CV hư cấu một trang được xuất từ DOCX sang PDF bằng Word trên Windows. Bản PDF đã được kết xuất thành ảnh để xem bố cục và kiểm tra bằng hai trình trích xuất văn bản. Sau khi sửa giãn chữ ở phụ đề, cả hai trình trích xuất giữ đúng 11 cụm tiếng Việt dùng làm mốc. Gói hồ sơ đạt bước kiểm tra nội dung và còn ở trạng thái cần duyệt trước khi nộp.
 
-The Chromium tests load the unpacked extension, import a fictional profile through its popup and click its visible fill control. Each of the ten upstream portal families, plus Oracle Taleo and PageUp, has a simulated application route with a representative contact field. The tests check the entered values and browser input events, preserve existing answers and repeat the fill. The fixtures intercept network requests. [Browser tests](../tests/extension.test.cjs) · [Portal guide](../auto-au-applications/references/ats-platforms.md)
+## Tìm tin công khai
 
-Other browser tests cover a Workday dropdown, an Oracle Recruiting Cloud selection grid and an employer page with an embedded Greenhouse form. They check that the extension preserves existing answers and leaves unrelated fields and frames alone.
+Đã chạy thử lệnh đọc Lever của Lalamove và GRADION, Greenhouse của Castrol, cùng Ashby của Overview, 42dot và Airwallex. Kết quả trả về theo bộ lọc của lệnh và giữ `unverified` cho trạng thái tin. Bài kiểm tra tự động dùng phản hồi giả lập để kiểm tra bộ lọc tiếng Việt, URL, trường hợp lỗi mạng và dữ liệu sai cấu trúc. [Nguồn và lệnh kiểm tra](../auto-vn-applications/references/vietnamese-market.md) · [Bài kiểm tra tìm tin](../auto-vn-applications/tests/test_discover_jobs.py)
 
-On 16 November 2026 we also opened public employer pages in a signed-out browser. We saved the rendered forms for Deputy on Lever and Fivetran on Greenhouse, then filled fictional details in **offline copies** with external requests blocked. The extension filled six fields on the Lever copy, including LinkedIn, GitHub and portfolio links, and twelve on the Greenhouse copy. The Workday and Oracle Recruiting Cloud checks reached public listings. Those visits did not exercise authenticated application steps or send applications.
+## Chạy lại
 
-For a local run, use Node.js 22+, then run `npm ci`, `npx playwright install chromium` and `npm run test:browser` from the repository root. The test dependencies are separate from the released extension.
+Chạy tại thư mục gốc của dự án với Python 3.10+ và Node.js 22+. Trên macOS/Linux, thay `python` bằng `python3` nếu cần. Trên Windows, hai lệnh Python có thể chạy bằng `py -3` khi đã cài Python Launcher.
 
-## Google Sheets and batch tracking
+```sh
+python -m unittest discover -s tests -v
+python -m unittest discover -s auto-vn-applications/tests -v
+npm ci --ignore-scripts
+npx playwright install chromium
+npm run test:browser
+```
 
-A live test wrote one fictional application to a native Google Sheet, read it back, changed its status, and verified that the same application ID still occupied exactly one row. The requisition ID retained its leading zeros. The private portal URL stayed local. The test row was removed afterwards.
+Bài kiểm tra trình duyệt tìm Python bằng lệnh `python` trên Windows và `python3` trên macOS/Linux. Đặt `AUTOAPPLY_TEST_PYTHON` thành đường dẫn trình thông dịch nếu cần chạy với bản cụ thể. Để chạy trên Edge đã cài, chọn kênh trong PowerShell.
 
-An isolated local exercise added 400 fictional roles and replayed all 400 as duplicate listings. Each record advanced through a simulated submission with a synthetic receipt. The tracker rejected 400 duplicate submission attempts and 20 retries with an unresolved outcome. After a simulated Sheets sync stopped with 128 acknowledgements, a fresh tracker process found the remaining 272. The final CSV contained 400 distinct records. This exercise measured local record handling. Live employer throughput and the number of applications an applicant can complete without help remain unmeasured.
+```powershell
+$env:AUTOAPPLY_BROWSER_CHANNEL = "msedge"
+npm run test:browser
+```
 
-## What remains to verify in real use
+## Phạm vi còn cần xác minh
 
-- Discovery coverage under actual board sign-in and access restrictions.
-- Live behaviour on individual employer/ATS forms and conditional questions.
-- Document exports and uploads using the chosen host's tools.
-- Final submission and receipt detection for each portal.
-- Tool availability and permissions in each supported product surface.
-
-The skill records these limitations and saves work for handoff. Submit reproducible feedback with fictional/redacted information so coverage can improve without publishing an applicant's details.
+Các kết quả mô tả cơ chế cục bộ và mẫu biểu đã kiểm tra. Độ tương thích với cổng tuyển dụng khi đăng nhập, tải CV thật, yêu cầu bổ sung, nộp thực tế và nhận biên nhận tùy theo nhà tuyển dụng và công cụ của phiên. Email và tích hợp Google Sheets cần được kiểm tra trên tài khoản được người dùng cho phép. Báo lỗi bằng biểu mẫu hoặc dữ liệu đã ẩn danh, kèm bước gặp lỗi và kết quả quan sát được.

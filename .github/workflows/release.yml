@@ -25,16 +25,16 @@ jobs:
       - name: Test distribution helpers
         run: python -m unittest discover -s tests -v
       - name: Test skill helpers
-        run: python -m unittest discover -s auto-au-applications/tests -v
+        run: python -m unittest discover -s auto-vn-applications/tests -v
       - name: Build portable skill
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-        run: python scripts/package_skill.py --version "$RELEASE_TAG" --output dist/auto-au-applications.zip
+        run: python scripts/package_skill.py --version "$RELEASE_TAG" --output dist/auto-vn-applications.zip
       - name: Build optional browser extension
-        run: python scripts/package_skill.py --extension --output dist/autoapply-au-browser.zip
+        run: python scripts/package_skill.py --extension --output dist/autoapply-vn-browser.zip
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create "$RELEASE_TAG" dist/auto-au-applications.zip dist/autoapply-au-browser.zip --verify-tag --title "AutoApply AU $RELEASE_TAG" --generate-notes
+        run: gh release create "$RELEASE_TAG" dist/auto-vn-applications.zip dist/autoapply-vn-browser.zip --verify-tag --title "AutoApply VN $RELEASE_TAG" --generate-notes
